@@ -1,6 +1,12 @@
 using System.Data;
+using System.Security.Claims;
+using System.Text;
+using System.Threading.RateLimiting;
 using Dapper;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.IdentityModel.Tokens;
 using VentasMultilinea.Api;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,17 +14,59 @@ var builder = WebApplication.CreateBuilder(args);
 var cs = builder.Configuration.GetConnectionString("Default")
          ?? throw new InvalidOperationException("Falta ConnectionStrings:Default");
 var origins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
+if (string.IsNullOrWhiteSpace(jwt.Key) || jwt.Key.Length < 32)
+    throw new InvalidOperationException("Configure Jwt:Key con al menos 32 caracteres (appsettings.Development.json, dotnet user-secrets o la variable de entorno Jwt__Key).");
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddScoped<IDbConnection>(_ => new SqlConnection(cs));
 
+// ---- Autenticación JWT ----
+builder.Services.AddSingleton(jwt);
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.MapInboundClaims = false;
+    o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true, ValidIssuer = jwt.Issuer,
+        ValidateAudience = true, ValidAudience = jwt.Audience,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
+        ValidateLifetime = true, ClockSkew = TimeSpan.FromMinutes(1),
+        NameClaimType = "name", RoleClaimType = "role"
+    };
+});
+builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+});
+
 var app = builder.Build();
+
+await Bootstrap.CrearAdminSiNoExisteAsync(cs, app.Logger, builder.Configuration["Seed:AdminPassword"]);
+
 app.UseCors();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
-var api = app.MapGroup("/api");
+// Todo /api exige sesión, salvo lo marcado con AllowAnonymous (health y login)
+var api = app.MapGroup("/api").RequireAuthorization();
 
-api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
+// Roles por tipo de operación
+const string Inventario = $"{Roles.Admin},{Roles.Almacen}";
+const string Comercial = $"{Roles.Admin},{Roles.Vendedor}";
+static AuthorizeAttribute Solo(string roles) => new() { Roles = roles };
+static int UsuarioId(ClaimsPrincipal u) => int.Parse(u.FindFirstValue("sub")!);
+
+api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow })).AllowAnonymous();
+api.MapAuth();
 
 // ---------- Líneas de negocio ----------
 api.MapGet("/lineas", async (IDbConnection db) =>
@@ -30,7 +78,7 @@ api.MapPost("/lineas", async (Linea l, IDbConnection db) =>
     var id = await db.ExecuteScalarAsync<int>(
         "INSERT INTO LineaNegocio(Nombre, Descripcion) OUTPUT INSERTED.Id VALUES(@Nombre, @Descripcion)", l);
     return Results.Created($"/api/lineas/{id}", new { id });
-});
+}).RequireAuthorization(Solo(Roles.Admin));
 
 // ---------- Productos ----------
 api.MapGet("/productos", async (int? lineaId, IDbConnection db) =>
@@ -58,7 +106,7 @@ api.MapPost("/productos", async (Producto p, IDbConnection db) =>
     {
         return Results.Conflict(new { error = "Ya existe un producto con ese código." });
     }
-});
+}).RequireAuthorization(Solo(Inventario));
 
 api.MapPut("/productos/{id:int}", async (int id, Producto p, IDbConnection db) =>
 {
@@ -68,13 +116,13 @@ api.MapPut("/productos/{id:int}", async (int id, Producto p, IDbConnection db) =
         WHERE Id=@id AND Activo=1",
         new { id, p.Nombre, p.PrecioVenta, p.Costo, p.Stock, p.StockMinimo, p.LineaId });
     return n == 0 ? Results.NotFound() : Results.NoContent();
-});
+}).RequireAuthorization(Solo(Inventario));
 
 api.MapDelete("/productos/{id:int}", async (int id, IDbConnection db) =>
 {
     var n = await db.ExecuteAsync("UPDATE Producto SET Activo = 0 WHERE Id = @id", new { id }); // baja lógica
     return n == 0 ? Results.NotFound() : Results.NoContent();
-});
+}).RequireAuthorization(Solo(Inventario));
 
 // ---------- Clientes ----------
 api.MapGet("/clientes", async (IDbConnection db) =>
@@ -94,23 +142,33 @@ api.MapPost("/clientes", async (Cliente c, IDbConnection db) =>
     {
         return Results.Conflict(new { error = "Ya existe un cliente con ese documento." });
     }
-});
+}).RequireAuthorization(Solo(Comercial));
 
 // ---------- Ventas ----------
-api.MapGet("/ventas", async (IDbConnection db) =>
-    Results.Ok(await db.QueryAsync<VentaResumen>(@"
-        SELECT TOP 100 v.Id, v.Fecha, c.Nombre AS Cliente, v.Total, v.Estado
-        FROM Venta v JOIN Cliente c ON c.Id = v.ClienteId
-        ORDER BY v.Fecha DESC")));
+// Admin y Almacén ven todas; el Vendedor solo las suyas.
+api.MapGet("/ventas", async (ClaimsPrincipal user, IDbConnection db) =>
+{
+    int? soloDe = user.IsInRole(Roles.Vendedor) ? UsuarioId(user) : null;
+    return Results.Ok(await db.QueryAsync<VentaResumen>(@"
+        SELECT TOP 100 v.Id, v.Fecha, c.Nombre AS Cliente, u.NombreCompleto AS Vendedor, v.Total, v.Estado
+        FROM Venta v
+        JOIN Cliente c ON c.Id = v.ClienteId
+        LEFT JOIN Usuario u ON u.Id = v.UsuarioId
+        WHERE (@soloDe IS NULL OR v.UsuarioId = @soloDe)
+        ORDER BY v.Fecha DESC", new { soloDe }));
+});
 
-// Registro transaccional: valida stock, calcula total en el servidor y descuenta inventario.
-api.MapPost("/ventas", async (NuevaVenta v, IDbConnection db) =>
+// Registro transaccional: valida stock, calcula total en el servidor, descuenta inventario y guarda el vendedor.
+api.MapPost("/ventas", async (NuevaVenta v, ClaimsPrincipal user, IDbConnection db) =>
 {
     if (v.Items.Count == 0) return Results.BadRequest(new { error = "La venta requiere al menos un ítem." });
     if (v.Items.Any(i => i.Cantidad <= 0)) return Results.BadRequest(new { error = "Las cantidades deben ser mayores a cero." });
 
     db.Open();
     using var tx = db.BeginTransaction();
+
+    if (await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM Cliente WHERE Id = @Id", new { Id = v.ClienteId }, tx) == 0)
+        return Results.BadRequest(new { error = "El cliente no existe." });
 
     var lineas = new List<(int ProductoId, int Cantidad, decimal Precio)>();
     foreach (var item in v.Items.GroupBy(i => i.ProductoId).Select(g => new ItemVenta { ProductoId = g.Key, Cantidad = g.Sum(x => x.Cantidad) }))
@@ -125,8 +183,8 @@ api.MapPost("/ventas", async (NuevaVenta v, IDbConnection db) =>
 
     var total = lineas.Sum(l => l.Cantidad * l.Precio);
     var ventaId = await db.ExecuteScalarAsync<int>(
-        "INSERT INTO Venta(ClienteId, Total) OUTPUT INSERTED.Id VALUES(@ClienteId, @Total)",
-        new { v.ClienteId, Total = total }, tx);
+        "INSERT INTO Venta(ClienteId, UsuarioId, Total) OUTPUT INSERTED.Id VALUES(@ClienteId, @UsuarioId, @Total)",
+        new { v.ClienteId, UsuarioId = UsuarioId(user), Total = total }, tx);
 
     foreach (var l in lineas)
     {
@@ -139,9 +197,9 @@ api.MapPost("/ventas", async (NuevaVenta v, IDbConnection db) =>
 
     tx.Commit();
     return Results.Created($"/api/ventas/{ventaId}", new { id = ventaId, total });
-});
+}).RequireAuthorization(Solo(Comercial));
 
-// ---------- Dashboard ----------
+// ---------- Dashboard (solo Admin) ----------
 api.MapGet("/dashboard", async (IDbConnection db) =>
 {
     var kpi = await db.QuerySingleAsync<Kpi>(@"
@@ -174,6 +232,6 @@ api.MapGet("/dashboard", async (IDbConnection db) =>
         GROUP BY CAST(Fecha AS DATE) ORDER BY Dia");
 
     return Results.Ok(new { kpi, porLinea, top, dias });
-});
+}).RequireAuthorization(Solo(Roles.Admin));
 
 app.Run();

@@ -1,14 +1,95 @@
-import { api } from './api.js';
+import { api, auth } from './api.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const fmt = (n) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(n || 0);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const puede = (...roles) => roles.includes(auth.user()?.rol);
 
 function toast(msg, err = false) {
   const t = $('#toast');
   t.textContent = msg;
   t.className = 'show' + (err ? ' err' : '');
   setTimeout(() => (t.className = ''), 2800);
+}
+
+// ---------------- Login ----------------
+function loginView() {
+  $('#view').innerHTML = `
+    <div class="card login"><h2>Iniciar sesión</h2>
+      <form id="f">
+        <label>Usuario<input name="usuario" required autocomplete="username" autofocus></label>
+        <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="primary">Ingresar</button>
+      </form></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    try { auth.guardar(await api.login(d.usuario.trim(), d.password)); iniciar(); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+// ---------------- Mi clave ----------------
+async function clave(el) {
+  el.innerHTML = `
+    <div class="card" style="max-width:420px"><h2>Cambiar mi contraseña</h2>
+      <form id="f" style="grid-template-columns:1fr">
+        <label>Contraseña actual<input name="actual" type="password" required autocomplete="current-password"></label>
+        <label>Nueva contraseña (mín. 8, con letras y números)<input name="nueva" type="password" required minlength="8" autocomplete="new-password"></label>
+        <label>Repetir nueva contraseña<input name="rep" type="password" required autocomplete="new-password"></label>
+        <button class="primary">Guardar</button>
+      </form></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.nueva !== d.rep) return toast('Las contraseñas nuevas no coinciden.', true);
+    try { await api.cambiarClave(d.actual, d.nueva); e.target.reset(); toast('Contraseña actualizada'); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+// ---------------- Usuarios (solo Admin) ----------------
+async function usuarios(el) {
+  el.innerHTML = `
+    <div class="card"><h2>Nuevo usuario</h2>
+      <form id="f">
+        <label>Usuario<input name="nombreUsuario" required maxlength="30" autocomplete="off"></label>
+        <label>Nombre completo<input name="nombreCompleto" required maxlength="120"></label>
+        <label>Rol<select name="rol"><option>Vendedor</option><option>Almacen</option><option>Admin</option></select></label>
+        <label>Contraseña inicial<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+        <button class="primary">Crear</button>
+      </form></div>
+    <div class="card"><h2>Usuarios</h2><div class="table-wrap" id="tbl"></div></div>`;
+
+  const draw = async () => {
+    const list = await api.usuarios();
+    const yo = auth.user().id;
+    $('#tbl').innerHTML = `<table><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th></th></tr>
+      ${list.map((u) => `<tr><td>${esc(u.nombreUsuario)}</td><td>${esc(u.nombreCompleto)}</td><td>${esc(u.rol)}</td>
+        <td><span class="badge ${u.activo ? '' : 'off'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
+        <td>${u.id === yo ? '<span class="muted">(usted)</span>' :
+          `<button class="ghost" data-est="${u.id}" data-act="${u.activo}">${u.activo ? 'Desactivar' : 'Activar'}</button>
+           <button class="ghost" data-rst="${u.id}">Restablecer clave</button>`}</td></tr>`).join('')}</table>`;
+  };
+
+  $('#tbl').onclick = async (e) => {
+    try {
+      if (e.target.dataset.est) {
+        await api.estadoUsuario(e.target.dataset.est, e.target.dataset.act !== 'true');
+        toast('Estado actualizado'); draw();
+      } else if (e.target.dataset.rst) {
+        const nueva = prompt('Nueva contraseña (mín. 8, con letras y números):');
+        if (nueva) { await api.resetClave(e.target.dataset.rst, nueva); toast('Contraseña restablecida'); }
+      }
+    } catch (err) { toast(err.message, true); }
+  };
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    try { await api.crearUsuario({ ...d, nombreUsuario: d.nombreUsuario.trim() }); e.target.reset(); toast('Usuario creado'); draw(); }
+    catch (err) { toast(err.message, true); }
+  };
+  draw();
 }
 
 // ---------------- Dashboard ----------------
@@ -40,9 +121,10 @@ async function dashboard(el) {
 
 // ---------------- Productos ----------------
 async function productos(el) {
+  const edita = puede('Admin', 'Almacen');
   const lineas = await api.lineas();
   el.innerHTML = `
-    <div class="card"><h2>Nuevo producto</h2>
+    ${edita ? `<div class="card"><h2>Nuevo producto</h2>
       <form id="f">
         <label>Línea<select name="lineaId" required>${lineas.map((l) => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select></label>
         <label>Código<input name="codigo" required maxlength="30"></label>
@@ -51,7 +133,7 @@ async function productos(el) {
         <label>Costo<input name="costo" type="number" step="0.01" min="0" required></label>
         <label>Stock<input name="stock" type="number" min="0" value="0" required></label>
         <button class="primary">Guardar</button>
-      </form></div>
+      </form></div>` : ''}
     <div class="card"><h2>Inventario</h2>
       <label style="max-width:240px;margin-bottom:10px">Filtrar por línea
         <select id="flt"><option value="">Todas</option>${lineas.map((l) => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select></label>
@@ -59,69 +141,77 @@ async function productos(el) {
 
   const draw = async () => {
     const list = await api.productos($('#flt').value);
-    $('#tbl').innerHTML = `<table><tr><th>Código</th><th>Producto</th><th>Línea</th><th class="num">Precio</th><th class="num">Stock</th><th></th></tr>
+    $('#tbl').innerHTML = `<table><tr><th>Código</th><th>Producto</th><th>Línea</th><th class="num">Precio</th><th class="num">Stock</th>${edita ? '<th></th>' : ''}</tr>
       ${list.map((p) => `<tr><td>${esc(p.codigo)}</td><td>${esc(p.nombre)}</td><td>${esc(p.linea)}</td>
       <td class="num">${fmt(p.precioVenta)}</td><td class="num ${p.stock <= p.stockMinimo ? 'low' : ''}">${p.stock}</td>
-      <td><button class="ghost" data-del="${p.id}">Baja</button></td></tr>`).join('')}</table>`;
+      ${edita ? `<td><button class="ghost" data-del="${p.id}">Baja</button></td>` : ''}</tr>`).join('')}</table>`;
   };
   $('#flt').onchange = draw;
   $('#tbl').onclick = async (e) => {
     const id = e.target.dataset.del;
-    if (id && confirm('¿Dar de baja este producto?')) { await api.eliminarProducto(id); toast('Producto dado de baja'); draw(); }
+    if (id && confirm('¿Dar de baja este producto?')) {
+      try { await api.eliminarProducto(id); toast('Producto dado de baja'); draw(); } catch (err) { toast(err.message, true); }
+    }
   };
-  $('#f').onsubmit = async (e) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    try {
-      await api.crearProducto({ lineaId: +d.lineaId, codigo: d.codigo.trim(), nombre: d.nombre.trim(), precioVenta: +d.precioVenta, costo: +d.costo, stock: +d.stock, stockMinimo: 5 });
-      e.target.reset(); toast('Producto creado'); draw();
-    } catch (err) { toast(err.message, true); }
-  };
+  if (edita) {
+    $('#f').onsubmit = async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      try {
+        await api.crearProducto({ lineaId: +d.lineaId, codigo: d.codigo.trim(), nombre: d.nombre.trim(), precioVenta: +d.precioVenta, costo: +d.costo, stock: +d.stock, stockMinimo: 5 });
+        e.target.reset(); toast('Producto creado'); draw();
+      } catch (err) { toast(err.message, true); }
+    };
+  }
   draw();
 }
 
 // ---------------- Clientes ----------------
 async function clientes(el) {
+  const edita = puede('Admin', 'Vendedor');
   el.innerHTML = `
-    <div class="card"><h2>Nuevo cliente</h2>
+    ${edita ? `<div class="card"><h2>Nuevo cliente</h2>
       <form id="f">
         <label>Documento (DNI/RUC)<input name="documento" required maxlength="20"></label>
         <label>Nombre / Razón social<input name="nombre" required maxlength="120"></label>
         <label>Email<input name="email" type="email"></label>
         <label>Teléfono<input name="telefono"></label>
         <button class="primary">Guardar</button>
-      </form></div>
+      </form></div>` : ''}
     <div class="card"><h2>Clientes</h2><div class="table-wrap" id="tbl"></div></div>`;
   const draw = async () => {
     const list = await api.clientes();
     $('#tbl').innerHTML = `<table><tr><th>Documento</th><th>Nombre</th><th>Email</th><th>Teléfono</th></tr>
       ${list.map((c) => `<tr><td>${esc(c.documento)}</td><td>${esc(c.nombre)}</td><td>${esc(c.email)}</td><td>${esc(c.telefono)}</td></tr>`).join('')}</table>`;
   };
-  $('#f').onsubmit = async (e) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    try { await api.crearCliente(d); e.target.reset(); toast('Cliente creado'); draw(); }
-    catch (err) { toast(err.message, true); }
-  };
+  if (edita) {
+    $('#f').onsubmit = async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      try { await api.crearCliente(d); e.target.reset(); toast('Cliente creado'); draw(); }
+      catch (err) { toast(err.message, true); }
+    };
+  }
   draw();
 }
 
 // ---------------- Ventas ----------------
 async function ventas(el) {
-  const [cls, prods] = await Promise.all([api.clientes(), api.productos()]);
+  const vende = puede('Admin', 'Vendedor');
+  const [cls, prods] = vende ? await Promise.all([api.clientes(), api.productos()]) : [[], []];
   const opts = prods.map((p) => `<option value="${p.id}" data-precio="${p.precioVenta}">${esc(p.nombre)} — ${fmt(p.precioVenta)} (stock ${p.stock})</option>`).join('');
   const rowHtml = () => `<div class="item-row"><select required>${opts}</select><input type="number" min="1" value="1" required><button type="button" class="ghost" data-rm>✕</button></div>`;
 
   el.innerHTML = `
-    <div class="card"><h2>Registrar venta</h2>
+    ${vende ? `<div class="card"><h2>Registrar venta</h2>
       <form id="f" style="display:block">
         <label style="max-width:360px;margin-bottom:12px">Cliente<select name="cliente" required>${cls.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
         <div id="items">${rowHtml()}</div>
         <p><button type="button" class="ghost" id="add">+ Agregar ítem</button></p>
         <p><strong>Total estimado: <span id="tot">${fmt(0)}</span></strong></p>
         <button class="primary">Registrar venta</button>
-      </form></div>
-    <div class="card"><h2>Últimas ventas</h2><div class="table-wrap" id="tbl"></div></div>`;
+      </form></div>` : ''}
+    <div class="card"><h2>${puede('Vendedor') ? 'Mis ventas' : 'Últimas ventas'}</h2><div class="table-wrap" id="tbl"></div></div>`;
 
   const recalc = () => {
     let t = 0;
@@ -133,31 +223,61 @@ async function ventas(el) {
   };
   const draw = async () => {
     const list = await api.ventas();
-    $('#tbl').innerHTML = `<table><tr><th>N.º</th><th>Fecha</th><th>Cliente</th><th class="num">Total</th><th>Estado</th></tr>
-      ${list.map((v) => `<tr><td>${v.id}</td><td>${new Date(v.fecha).toLocaleString('es-PE')}</td><td>${esc(v.cliente)}</td><td class="num">${fmt(v.total)}</td><td>${esc(v.estado)}</td></tr>`).join('')}</table>`;
+    $('#tbl').innerHTML = `<table><tr><th>N.º</th><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th class="num">Total</th><th>Estado</th></tr>
+      ${list.map((v) => `<tr><td>${v.id}</td><td>${new Date(v.fecha).toLocaleString('es-PE')}</td><td>${esc(v.cliente)}</td><td>${esc(v.vendedor)}</td><td class="num">${fmt(v.total)}</td><td>${esc(v.estado)}</td></tr>`).join('')}</table>`;
   };
-  $('#add').onclick = () => { $('#items').insertAdjacentHTML('beforeend', rowHtml()); recalc(); };
-  $('#items').onchange = recalc; $('#items').oninput = recalc;
-  $('#items').onclick = (e) => { if (e.target.dataset.rm !== undefined && document.querySelectorAll('.item-row').length > 1) { e.target.closest('.item-row').remove(); recalc(); } };
-  $('#f').onsubmit = async (e) => {
-    e.preventDefault();
-    const items = [...document.querySelectorAll('.item-row')].map((r) => ({ productoId: +$('select', r).value, cantidad: +$('input', r).value }));
-    try {
-      const r = await api.crearVenta({ clienteId: +e.target.cliente.value, items });
-      toast(`Venta #${r.id} registrada: ${fmt(r.total)}`); nav('ventas');
-    } catch (err) { toast(err.message, true); }
-  };
-  recalc(); draw();
+  if (vende) {
+    $('#add').onclick = () => { $('#items').insertAdjacentHTML('beforeend', rowHtml()); recalc(); };
+    $('#items').onchange = recalc; $('#items').oninput = recalc;
+    $('#items').onclick = (e) => { if (e.target.dataset.rm !== undefined && document.querySelectorAll('.item-row').length > 1) { e.target.closest('.item-row').remove(); recalc(); } };
+    $('#f').onsubmit = async (e) => {
+      e.preventDefault();
+      const items = [...document.querySelectorAll('.item-row')].map((r) => ({ productoId: +$('select', r).value, cantidad: +$('input', r).value }));
+      try {
+        const r = await api.crearVenta({ clienteId: +e.target.cliente.value, items });
+        toast(`Venta #${r.id} registrada: ${fmt(r.total)}`); navegar('ventas');
+      } catch (err) { toast(err.message, true); }
+    };
+    recalc();
+  }
+  draw();
 }
 
-// ---------------- Navegación ----------------
-const views = { dashboard, ventas, productos, clientes };
-async function nav(name) {
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+// ---------------- Navegación y sesión ----------------
+const vistas = { dashboard, ventas, productos, clientes, usuarios, clave };
+const permisos = {
+  Admin: ['dashboard', 'ventas', 'productos', 'clientes', 'usuarios'],
+  Vendedor: ['ventas', 'clientes', 'productos'],
+  Almacen: ['productos', 'ventas', 'clientes'],
+};
+const etiquetas = { dashboard: 'Dashboard', ventas: 'Ventas', productos: 'Productos', clientes: 'Clientes', usuarios: 'Usuarios' };
+
+function pintarCabecera() {
+  const u = auth.user();
+  if (!u) { $('#nav').innerHTML = ''; $('#userbox').innerHTML = ''; return; }
+  $('#nav').innerHTML = (permisos[u.rol] || []).map((v) => `<button data-view="${v}">${etiquetas[v]}</button>`).join('');
+  $('#userbox').innerHTML = `<span class="muted">${esc(u.nombreCompleto)} · ${esc(u.rol)}</span>
+    <button class="ghost" id="miClave">Mi clave</button><button class="ghost" id="salir">Salir</button>`;
+  $('#miClave').onclick = () => navegar('clave');
+  $('#salir').onclick = () => { auth.limpiar(); iniciar(); };
+}
+
+async function navegar(nombre) {
+  const u = auth.user();
+  if (!u || (nombre !== 'clave' && !(permisos[u.rol] || []).includes(nombre))) return iniciar();
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === nombre));
   const el = $('#view');
   el.innerHTML = '<p class="muted">Cargando…</p>';
-  try { await views[name](el); }
-  catch (e) { el.innerHTML = `<p class="error">No se pudo conectar con la API: ${esc(e.message)}</p>`; }
+  try { await vistas[nombre](el); }
+  catch (e) { if (auth.user()) el.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
 }
-document.querySelector('nav').onclick = (e) => { if (e.target.dataset.view) nav(e.target.dataset.view); };
-nav('dashboard');
+
+function iniciar() {
+  if (auth.expirada()) { auth.limpiar(); pintarCabecera(); loginView(); return; }
+  pintarCabecera();
+  navegar(permisos[auth.user().rol][0]);
+}
+
+$('#nav').onclick = (e) => { if (e.target.dataset.view) navegar(e.target.dataset.view); };
+window.addEventListener('sesion-expirada', () => { toast('Su sesión venció. Ingrese nuevamente.', true); iniciar(); });
+iniciar();
