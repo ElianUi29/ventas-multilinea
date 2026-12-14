@@ -18,24 +18,29 @@ async function req(path, opts = {}) {
   if (auth.token()) headers.Authorization = `Bearer ${auth.token()}`;
   const res = await fetch(API_URL + path, { ...opts, headers });
   const data = res.status === 204 ? null : await res.json().catch(() => null);
+  const fallo = (msg) => Object.assign(new Error(msg), { codigo: data?.codigo, email: data?.email });
 
   if (res.status === 401 && auth.token()) {            // token vencido o inválido
     auth.limpiar();
     window.dispatchEvent(new Event('sesion-expirada'));
-    throw new Error('Su sesión venció. Ingrese nuevamente.');
+    throw fallo('Su sesión venció. Ingrese nuevamente.');
   }
-  if (res.status === 403) throw new Error('No tiene permiso para realizar esta acción.');
-  if (res.status === 429) throw new Error('Demasiados intentos. Espere un minuto.');
-  if (!res.ok) throw new Error(data?.error || data?.title || `Error ${res.status}`);
+  if (res.status === 403) throw fallo(data?.error || 'No tiene permiso para realizar esta acción.');
+  if (res.status === 429) throw fallo(data?.error || 'Demasiados intentos. Espere un momento.');
+  if (!res.ok) throw fallo(data?.error || data?.title || `Error ${res.status}`);
   return data;
 }
 const post = (path, body) => req(path, { method: 'POST', body: JSON.stringify(body) });
 const put = (path, body) => req(path, { method: 'PUT', body: JSON.stringify(body) });
 
 export const api = {
-  // autenticación y usuarios
+  // acceso y registro
   login: (usuario, password) => post('/auth/login', { usuario, password }),
+  registro: (nombre, email, password) => post('/auth/registro', { nombre, email, password }),
+  verificar: (email, codigo) => post('/auth/verificar', { email, codigo }),
+  reenviarCodigo: (email) => post('/auth/reenviar-codigo', { email }),
   cambiarClave: (actual, nueva) => post('/auth/cambiar-clave', { actual, nueva }),
+  // usuarios (Admin)
   usuarios: () => req('/usuarios'),
   crearUsuario: (u) => post('/usuarios', u),
   estadoUsuario: (id, activo) => put(`/usuarios/${id}/estado`, { activo }),

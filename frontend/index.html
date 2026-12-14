@@ -3,17 +3,127 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ventas Multilínea</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <title>Ingresar · Ventas Multilínea</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/login.css">
 </head>
-<body>
-  <header>
-    <h1>Ventas Multilínea</h1>
-    <nav id="nav"></nav>
-    <div id="userbox"></div>
-  </header>
-  <main id="view"></main>
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="js/app.js"></script>
+<body class="auth">
+  <main class="auth-card">
+
+    <!-- Panel izquierdo: ilustración -->
+    <section class="auth-izq" aria-hidden="true">
+      <svg viewBox="0 0 420 380" focusable="false">
+        <rect x="26" y="34" width="150" height="34" rx="4" fill="#f3f8ff" stroke="#8fb2f2" stroke-dasharray="5 4"/>
+        <g fill="#2a62e8"><circle cx="48" cy="51" r="4"/><circle cx="68" cy="51" r="4"/><circle cx="88" cy="51" r="4"/><circle cx="108" cy="51" r="4"/><circle cx="128" cy="51" r="4"/><circle cx="148" cy="51" r="4"/></g>
+        <path d="M40 150 C 8 120, 30 78, 96 80" fill="none" stroke="#8fb2f2" stroke-dasharray="5 4"/>
+        <path d="M262 150 C 350 126, 372 48, 300 62" fill="none" stroke="#8fb2f2" stroke-dasharray="5 4"/>
+        <!-- engranaje -->
+        <circle cx="200" cy="112" r="20" fill="none" stroke="#2a62e8" stroke-width="9" stroke-dasharray="7 6"/>
+        <circle cx="200" cy="112" r="15" fill="#2a62e8"/><circle cx="200" cy="112" r="6" fill="#f3f8ff"/>
+        <!-- llave -->
+        <circle cx="298" cy="104" r="16" fill="#fff" stroke="#2a62e8" stroke-width="3"/>
+        <circle cx="298" cy="104" r="5" fill="#2a62e8"/>
+        <path d="M290 112 l-22 22 m8 -8 l8 8" stroke="#2a62e8" stroke-width="4" stroke-linecap="round" fill="none"/>
+        <!-- ventana de formulario -->
+        <rect x="136" y="164" width="170" height="156" fill="#cfe0fb"/>
+        <rect x="150" y="180" width="142" height="88" fill="#fff"/>
+        <rect x="160" y="194" width="122" height="12" fill="#cfe0fb"/>
+        <rect x="160" y="214" width="122" height="12" fill="#cfe0fb"/>
+        <rect x="160" y="234" width="122" height="12" fill="#cfe0fb"/>
+        <rect x="176" y="284" width="90" height="20" fill="#2a62e8"/>
+        <!-- persona -->
+        <circle cx="100" cy="138" r="17" fill="#f1c7a0"/>
+        <path d="M83 134 a17 15 0 0 1 34 -2 c-8 -8 -22 -8 -34 2z" fill="#1f2a44"/>
+        <rect x="72" y="158" width="66" height="100" rx="24" fill="#2a62e8"/>
+        <rect x="88" y="252" width="15" height="68" fill="#dfe9fb"/><rect x="108" y="252" width="15" height="68" fill="#dfe9fb"/>
+        <path d="M132 196 l14 4 -2 12 -16 -6z" fill="#2a62e8"/><circle cx="146" cy="206" r="6" fill="#f1c7a0"/>
+        <!-- maceta con candado -->
+        <path d="M330 284 V258" stroke="#2a62e8" stroke-width="3"/>
+        <circle cx="330" cy="240" r="18" fill="#2a62e8"/>
+        <rect x="322" y="237" width="16" height="12" rx="2" fill="#fff"/>
+        <path d="M325 237 v-4 a5 5 0 0 1 10 0 v4" fill="none" stroke="#fff" stroke-width="2.5"/>
+        <path d="M312 284 h36 l-4 36 h-28z" fill="#dfe9fb" stroke="#2a62e8" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M330 270 c-18 -6 -26 -20 -20 -32 c14 2 22 14 20 32z M330 270 c18 -6 26 -20 20 -32 c-14 2 -22 14 -20 32z" fill="#cfe0fb" opacity=".9"/>
+        <!-- planta izquierda y piso -->
+        <path d="M34 322 c-18 -30 -14 -60 6 -76 c16 22 14 52 -6 76z M52 322 c8 -24 22 -36 40 -38 c-2 20 -16 34 -40 38z" fill="#cfe0fb"/>
+        <line x1="20" y1="322" x2="400" y2="322" stroke="#8fb2f2" stroke-width="2"/>
+      </svg>
+    </section>
+
+    <!-- Panel derecho: formularios -->
+    <section class="auth-der">
+      <h1 id="titulo">¡Bienvenido de nuevo!</h1>
+      <p id="subtitulo" class="sub">Ingrese con su correo y contraseña.</p>
+
+      <!-- INICIAR SESIÓN -->
+      <form id="formLogin" novalidate>
+        <div class="campo">
+          <label class="vh" for="loginUsuario">Correo electrónico</label>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+          <input id="loginUsuario" name="usuario" type="text" placeholder="Tu correo electrónico" autocomplete="username" required>
+        </div>
+        <div class="campo">
+          <label class="vh" for="loginPassword">Contraseña</label>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <input id="loginPassword" name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password" required>
+          <button type="button" class="ojo" aria-label="Mostrar contraseña">👁</button>
+        </div>
+        <p class="msg" role="alert" aria-live="polite"></p>
+        <div class="acciones">
+          <button class="btn btn-primario" type="submit">Ingresar</button>
+          <button class="btn btn-sec" type="button" data-ir="registro">Crear cuenta</button>
+        </div>
+      </form>
+
+      <!-- CREAR CUENTA -->
+      <form id="formRegistro" novalidate hidden>
+        <div class="campo">
+          <label class="vh" for="regNombre">Nombre</label>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+          <input id="regNombre" name="nombre" type="text" placeholder="Tu nombre" autocomplete="name" maxlength="120" required>
+        </div>
+        <div class="campo">
+          <label class="vh" for="regEmail">Correo de Gmail</label>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+          <input id="regEmail" name="email" type="email" placeholder="tunombre@gmail.com" autocomplete="email" maxlength="40" required>
+        </div>
+        <div class="campo">
+          <label class="vh" for="regPassword">Contraseña</label>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <input id="regPassword" name="password" type="password" placeholder="Crea tu contraseña" autocomplete="new-password" minlength="8" required>
+          <button type="button" class="ojo" aria-label="Mostrar contraseña">👁</button>
+        </div>
+        <div class="fuerza" id="fuerza" data-nivel="0">
+          <span>Fortaleza de la contraseña</span>
+          <span class="barras"><i></i><i></i><i></i></span>
+          <span id="fuerzaTxt" class="fuerza-txt"></span>
+        </div>
+        <p class="nota">Solo se aceptan cuentas @gmail.com. Le enviaremos un código para confirmar que el correo es suyo.</p>
+        <p class="msg" role="alert" aria-live="polite"></p>
+        <div class="acciones">
+          <button class="btn btn-primario" type="submit">Crear cuenta</button>
+          <button class="btn btn-sec" type="button" data-ir="login">Iniciar sesión</button>
+        </div>
+      </form>
+
+      <!-- VERIFICAR CORREO -->
+      <form id="formCodigo" novalidate hidden>
+        <p class="nota">Enviamos un código de 6 dígitos a <strong id="correoDestino"></strong>. Vence en 10 minutos.</p>
+        <div class="campo codigo">
+          <label class="vh" for="codigo">Código de verificación</label>
+          <input id="codigo" name="codigo" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" required>
+        </div>
+        <p class="msg" role="alert" aria-live="polite"></p>
+        <div class="acciones">
+          <button class="btn btn-primario" type="submit">Verificar</button>
+          <button class="btn btn-sec" type="button" id="reenviar">Reenviar código</button>
+          <button class="btn btn-sec" type="button" data-ir="login">Volver</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script type="module" src="js/login.js"></script>
 </body>
 </html>

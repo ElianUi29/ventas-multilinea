@@ -12,23 +12,6 @@ function toast(msg, err = false) {
   setTimeout(() => (t.className = ''), 2800);
 }
 
-// ---------------- Login ----------------
-function loginView() {
-  $('#view').innerHTML = `
-    <div class="card login"><h2>Iniciar sesión</h2>
-      <form id="f">
-        <label>Usuario<input name="usuario" required autocomplete="username" autofocus></label>
-        <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
-        <button class="primary">Ingresar</button>
-      </form></div>`;
-  $('#f').onsubmit = async (e) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    try { auth.guardar(await api.login(d.usuario.trim(), d.password)); iniciar(); }
-    catch (err) { toast(err.message, true); }
-  };
-}
-
 // ---------------- Mi clave ----------------
 async function clave(el) {
   el.innerHTML = `
@@ -259,12 +242,14 @@ function pintarCabecera() {
   $('#userbox').innerHTML = `<span class="muted">${esc(u.nombreCompleto)} · ${esc(u.rol)}</span>
     <button class="ghost" id="miClave">Mi clave</button><button class="ghost" id="salir">Salir</button>`;
   $('#miClave').onclick = () => navegar('clave');
-  $('#salir').onclick = () => { auth.limpiar(); iniciar(); };
+  $('#salir').onclick = () => { auth.limpiar(); location.replace('index.html'); };
 }
 
 async function navegar(nombre) {
   const u = auth.user();
   if (!u || (nombre !== 'clave' && !(permisos[u.rol] || []).includes(nombre))) return iniciar();
+// Si el navegador restaura la página desde caché (botón Atrás) tras salir, se vuelve a validar la sesión
+window.addEventListener('pageshow', (e) => { if (e.persisted) iniciar(); });
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === nombre));
   const el = $('#view');
   el.innerHTML = '<p class="muted">Cargando…</p>';
@@ -273,7 +258,7 @@ async function navegar(nombre) {
 }
 
 function iniciar() {
-  if (auth.expirada()) { auth.limpiar(); pintarCabecera(); loginView(); return; }
+  if (auth.expirada()) { auth.limpiar(); location.replace('index.html'); return; }  // guardia: sin sesión no se entra
   pintarCabecera();
   navegar(permisos[auth.user().rol][0]);
 }
@@ -281,3 +266,5 @@ function iniciar() {
 $('#nav').onclick = (e) => { if (e.target.dataset.view) navegar(e.target.dataset.view); };
 window.addEventListener('sesion-expirada', () => { toast('Su sesión venció. Ingrese nuevamente.', true); iniciar(); });
 iniciar();
+// Si el navegador restaura la página desde caché (botón Atrás) tras salir, se vuelve a validar la sesión
+window.addEventListener('pageshow', (e) => { if (e.persisted) iniciar(); });

@@ -10,7 +10,7 @@ Proyecto de Arquitectura de Software (UPLA). Arquitectura de 3 capas:
 
 ## 1. Base de datos (SSMS)
 1. Abre SSMS y conéctate a tu instancia.
-2. Ejecuta en este orden: `database/01_schema.sql`, `database/02_seed.sql` y `database/03_usuarios.sql` (usuarios y roles).
+2. Ejecuta en este orden: `database/01_schema.sql`, `database/02_seed.sql` `database/03_usuarios.sql` (usuarios y roles) y `database/04_registro.sql` (correo y verificación).
 
 ## 2. Backend (VS Code o Visual Studio)
 1. Instala el SDK de .NET 8.
@@ -31,8 +31,28 @@ Proyecto de Arquitectura de Software (UPLA). Arquitectura de 3 capas:
 - La clave JWT local está en `appsettings.Development.json` (excluido de Git). En producción define `Jwt__Key` (32+ caracteres) como variable de entorno.
 - Endpoints nuevos: `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/cambiar-clave`, `GET|POST /api/usuarios`, `PUT /api/usuarios/{id}/estado`, `POST /api/usuarios/{id}/reset-clave`.
 
+## Login, registro y verificación de correo
+- `frontend/index.html` es la **página de inicio (login / crear cuenta / verificar código)**. `frontend/inicio.html` es la **página principal** y solo abre con sesión válida; sin sesión vuelve al login.
+- **Crear cuenta:** pide nombre, correo y contraseña. El correo debe ser `@gmail.com` (6 a 30 caracteres antes del @). Se guarda en SQL Server con rol `Vendedor`.
+- **Correo auténtico:** se envía un código de 6 dígitos al correo; la cuenta solo se activa al ingresarlo (vence en 10 minutos, máximo 5 intentos). Al verificarlo, entra directo a `inicio.html`.
+- **Contraseña:** en SQL Server solo se guarda un hash PBKDF2 con sal; nunca el texto. Compruébalo con `SELECT Email, PasswordHash FROM Usuario;`.
+- **Envío del código:**
+  - *Sin configurar SMTP (solo desarrollo):* el código aparece en la consola donde corre `dotnet run`.
+  - *Con Gmail:* activa la verificación en 2 pasos en tu cuenta de Google, crea una *contraseña de aplicación* y guárdala con secretos de usuario (no en el repositorio):
+```bash
+cd backend/VentasMultilinea.Api
+dotnet user-secrets init
+dotnet user-secrets set "Smtp:Host" "smtp.gmail.com"
+dotnet user-secrets set "Smtp:Port" "587"
+dotnet user-secrets set "Smtp:Usuario" "tucuenta@gmail.com"
+dotnet user-secrets set "Smtp:Clave" "tu-contraseña-de-aplicación"
+dotnet user-secrets set "Smtp:Remitente" "tucuenta@gmail.com"
+```
+- El usuario `admin` (creado al primer arranque) sigue entrando con su usuario `admin`.
+- Nuevos endpoints: `POST /api/auth/registro`, `POST /api/auth/verificar`, `POST /api/auth/reenviar-codigo`.
+
 ## 3. Frontend
-- VS Code → extensión *Live Server* → clic derecho en `frontend/index.html` → *Open with Live Server* (puerto 5500, ya permitido por CORS).
+- VS Code → extensión *Live Server* → clic derecho en `frontend/index.html` (el login) → *Open with Live Server* (puerto 5500, ya permitido por CORS).
 
 ## 4. Git y GitHub
 ```bash

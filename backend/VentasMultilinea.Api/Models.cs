@@ -47,7 +47,7 @@ public class JwtOptions
     public int ExpiraMinutos { get; set; } = 480;
 }
 
-public class UsuarioDb { public int Id { get; set; } public string NombreUsuario { get; set; } = ""; public string NombreCompleto { get; set; } = ""; public string PasswordHash { get; set; } = ""; public string Rol { get; set; } = ""; public bool Activo { get; set; } }
+public class UsuarioDb { public int Id { get; set; } public string NombreUsuario { get; set; } = ""; public string? Email { get; set; } public bool EmailVerificado { get; set; } = true; public string NombreCompleto { get; set; } = ""; public string PasswordHash { get; set; } = ""; public string Rol { get; set; } = ""; public bool Activo { get; set; } }
 public class UsuarioDto { public int Id { get; set; } public string NombreUsuario { get; set; } = ""; public string NombreCompleto { get; set; } = ""; public string Rol { get; set; } = ""; public bool Activo { get; set; } }
 
 public class LoginRequest { public string Usuario { get; set; } = ""; public string Password { get; set; } = ""; }
@@ -55,3 +55,15 @@ public class NuevoUsuario { public string NombreUsuario { get; set; } = ""; publ
 public class CambioClave { public string Actual { get; set; } = ""; public string Nueva { get; set; } = ""; }
 public class EstadoUsuario { public bool Activo { get; set; } }
 public class ResetClave { public string Password { get; set; } = ""; }
+
+// ---- Registro y verificación de correo ----
+public class RegistroRequest { public string Nombre { get; set; } = ""; public string Email { get; set; } = ""; public string Password { get; set; } = ""; }
+public class VerificarRequest { public string Email { get; set; } = ""; public string Codigo { get; set; } = ""; }
+public class ReenviarRequest { public string Email { get; set; } = ""; }
+public class ExistenteRow { public int Id { get; set; } public bool EmailVerificado { get; set; } }
+public class UsuarioVerif
+{
+    public int Id { get; set; } public string NombreUsuario { get; set; } = ""; public string NombreCompleto { get; set; } = "";
+    public string Rol { get; set; } = ""; public bool Activo { get; set; }
+    public string? CodigoHash { get; set; } public int CodigoIntentos { get; set; } public int Vigente { get; set; }
+}
