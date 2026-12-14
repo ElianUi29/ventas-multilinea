@@ -1,0 +1,1 @@
+UPDATE dbo.Usuario SET EmailVerificado = 1, Rol = 'Admin', Activo = 1;
